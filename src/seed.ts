@@ -46,6 +46,27 @@ const REQUIREMENTS: CreateRequirementInput[] = [
   { name: "Takeoff & Landing Currency", eventTypes: ["takeoff", "landing"], requiredCount: 3, windowDays: 90 },
 ];
 
+// Persons hand-engineered to exhibit specific grace / partial-credit states
+// *as of now*, evaluated against "Night Landing Currency" (3 in 90 days; grace
+// and partial-credit periods are both 30 days). Offsets are night-landings
+// expressed in days before now. These guarantee the four scenarios verify.ps1
+// exercises; the random persons above also produce a mix but not on demand.
+const ENGINEERED_PERSONS: { name: string; nightLandingDaysAgo: number[] }[] = [
+  // Three landings 80-100 days ago; the oldest left the window 10 days ago, so
+  // currency lapsed and the 30-day grace window is still open -> in_grace now.
+  { name: "Grace Gibson (in grace)", nightLandingDaysAgo: [100, 90, 80] },
+  // Same, plus a landing 5 days ago logged during grace: currency is restored,
+  // and that event is still partial credit (age 5 < 30 days) -> current now.
+  // Also drives the historical query: current at now-15, in_grace at now-8.
+  { name: "Rusty Restored (partial credit)", nightLandingDaysAgo: [100, 90, 80, 5] },
+  // Restored during grace 35 days ago; the restoration has aged past 30 days
+  // and now counts 1.0. With two later landings it totals 3.0 and is current --
+  // had it stayed at 0.5 the total would be 2.5 and the person would be lapsed.
+  { name: "Aged Ace (partial aged to full)", nightLandingDaysAgo: [135, 125, 115, 35, 30, 25] },
+  // Only two landings, long ago: never reached the count -> lapsed, no grace.
+  { name: "Lapsed Larry (control)", nightLandingDaysAgo: [200, 190] },
+];
+
 // Per-person upper bounds per event type. Uniform dates over the horizon
 // combined with these ranges yield a realistic spread: prolific recent
 // fliers come out current, sparse ones lapsed, against every requirement.
@@ -85,8 +106,22 @@ function seed(): void {
     }
   }
 
+  for (const spec of ENGINEERED_PERSONS) {
+    const person = store.createPerson({ name: spec.name });
+    for (const daysAgo of spec.nightLandingDaysAgo) {
+      store.createEvent({
+        personId: person.id,
+        eventType: "night-landing",
+        timestamp: isoDaysAgo(now, daysAgo),
+      });
+      eventCount++;
+    }
+  }
+
+  const personCount = PERSON_NAMES.length + ENGINEERED_PERSONS.length;
   console.log(
-    `Seeded ${PERSON_NAMES.length} persons, ${REQUIREMENTS.length} requirements, ${eventCount} events.`,
+    `Seeded ${personCount} persons (${ENGINEERED_PERSONS.length} engineered for grace scenarios), ` +
+      `${REQUIREMENTS.length} requirements, ${eventCount} events.`,
   );
 }
 
